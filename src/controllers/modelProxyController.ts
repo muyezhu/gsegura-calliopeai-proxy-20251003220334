@@ -1,113 +1,68 @@
 import { Request, Response } from 'express';
+import { proxyModelRequest, ProviderProxyError, ProxyEndpoint } from '../services/modelProxyService';
 import { parseModelString } from '../utils/proxyUtils';
 
-export const proxyChatCompletions = async (req: Request, res: Response) => {
-  const { model, calliopeProperties } = req.body;
+const handleProxyRequest = async (
+  req: Request,
+  res: Response,
+  endpoint: ProxyEndpoint,
+  errorContext: string
+): Promise<void> => {
+  const { model } = req.body;
 
   if (!model) {
-    return res.status(400).json({ error: 'Missing required parameter: model' });
+    res.status(400).json({ error: 'Missing required parameter: model' });
+    return;
   }
 
   const parsedModel = parseModelString(model as string);
 
   if (!parsedModel.isValid) {
-    return res.status(400).json({
+    res.status(400).json({
       error: 'Invalid model string format.',
       details: parsedModel.error,
-      receivedModelString: model
+      receivedModelString: model,
     });
+    return;
   }
 
-  // TODO: Implement actual proxying logic here based on calliopeProperties and parsedModel
+  try {
+    const result = await proxyModelRequest(endpoint, req.body, parsedModel);
+    res.status(result.status).json(result.data);
+  } catch (error) {
+    if (error instanceof ProviderProxyError) {
+      res.status(error.status).json({
+        error: error.message,
+        details: error.details,
+        provider: parsedModel.provider,
+        model: parsedModel.modelName,
+      });
+      return;
+    }
 
-  return res.status(501).json({
-    message: 'Not Implemented: Chat Completions proxy functionality is not yet implemented.',
-    requestedModel: model,
-    parsedProvider: parsedModel.provider,
-    parsedModelName: parsedModel.modelName,
-    calliopeProperties,
-  });
+    console.error(`${errorContext} proxy error`, error);
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    res.status(500).json({
+      error: `${errorContext} proxy failed.`,
+      details: message,
+      provider: parsedModel.provider,
+      model: parsedModel.modelName,
+    });
+  }
 };
 
-export const proxyCompletions = async (req: Request, res: Response) => {
-  const { model, calliopeProperties } = req.body;
-
-  if (!model) {
-    return res.status(400).json({ error: 'Missing required parameter: model' });
-  }
-
-  const parsedModel = parseModelString(model as string);
-
-  if (!parsedModel.isValid) {
-    return res.status(400).json({
-      error: 'Invalid model string format.',
-      details: parsedModel.error,
-      receivedModelString: model
-    });
-  }
-
-  return res.status(501).json({
-    message: 'Not Implemented: Completions proxy functionality is not yet implemented.',
-    requestedModel: model,
-    parsedProvider: parsedModel.provider,
-    parsedModelName: parsedModel.modelName,
-    calliopeProperties,
-  });
+export const proxyChatCompletions = async (req: Request, res: Response): Promise<void> => {
+  await handleProxyRequest(req, res, 'chatCompletions', 'Chat completions');
 };
 
-export const proxyEmbeddings = async (req: Request, res: Response) => {
-  const { model, calliopeProperties } = req.body;
-
-  if (!model) {
-    return res.status(400).json({ error: 'Missing required parameter: model' });
-  }
-
-  const parsedModel = parseModelString(model as string);
-
-  if (!parsedModel.isValid) {
-    return res.status(400).json({
-      error: 'Invalid model string format.',
-      details: parsedModel.error,
-      receivedModelString: model
-    });
-  }
-
-  return res.status(501).json({
-    message: 'Not Implemented: Embeddings proxy functionality is not yet implemented.',
-    requestedModel: model,
-    parsedProvider: parsedModel.provider,
-    parsedModelName: parsedModel.modelName,
-    calliopeProperties,
-  });
+export const proxyCompletions = async (req: Request, res: Response): Promise<void> => {
+  await handleProxyRequest(req, res, 'completions', 'Completions');
 };
 
-export const proxyRerank = async (req: Request, res: Response) => {
-  const { model, calliopeProperties } = req.body; // Assuming similar structure for rerank
+export const proxyEmbeddings = async (req: Request, res: Response): Promise<void> => {
+  await handleProxyRequest(req, res, 'embeddings', 'Embeddings');
+};
 
-  if (!model) {
-    return res.status(400).json({ error: 'Missing required parameter: model' });
-  }
-
-  // Rerank might have different body parameters (e.g., documents, query)
-  // For now, sticking to the common pattern for placeholder.
-  // const { documents, query, top_n, calliopeProperties } = req.body;
-
-
-  const parsedModel = parseModelString(model as string);
-
-  if (!parsedModel.isValid) {
-    return res.status(400).json({
-        error: 'Invalid model string format.',
-        details: parsedModel.error,
-        receivedModelString: model
-    });
-  }
-
-  return res.status(501).json({
-    message: 'Not Implemented: Rerank proxy functionality is not yet implemented.',
-    requestedModel: model,
-    parsedProvider: parsedModel.provider,
-    parsedModelName: parsedModel.modelName,
-    calliopeProperties, // Include other relevant extracted params for rerank if different
-  });
+export const proxyRerank = async (req: Request, res: Response): Promise<void> => {
+  await handleProxyRequest(req, res, 'rerank', 'Rerank');
 };

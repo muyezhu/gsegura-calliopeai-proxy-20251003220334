@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { CheerioCrawler, Configuration, Dataset, log } from 'crawlee';
+import { CheerioCrawler, Dataset, log } from 'crawlee';
 
 // Suppress non-error logs for cleaner output during normal operation
 log.setLevel(log.LEVELS.ERROR);
@@ -12,25 +12,28 @@ interface CrawledData {
   error?: string;
 }
 
-export const crawlWebsite = async (req: Request, res: Response) => {
+export const crawlWebsite = async (req: Request, res: Response): Promise<void> => {
   const { startUrl, maxDepth, limit } = req.body;
 
   if (!startUrl) {
-    return res.status(400).json({ error: 'Missing required parameter: startUrl' });
+    res.status(400).json({ error: 'Missing required parameter: startUrl' });
+    return;
   }
 
-  const maxRequestsToCrawl = limit ? parseInt(limit as string, 10) : 50; // Default limit
-  const maximumCrawlDepth = maxDepth ? parseInt(maxDepth as string, 10) : 2; // Default depth
+  const maxRequestsToCrawl = limit ? parseInt(String(limit), 10) : 50; // Default limit
+  const maximumCrawlDepth = maxDepth ? parseInt(String(maxDepth), 10) : 2; // Default depth
 
-  console.log(`Received crawl request for startUrl: "${startUrl}", maxDepth: ${maximumCrawlDepth}, limit: ${maxRequestsToCrawl}`);
+  console.log(
+    `Received crawl request for startUrl: "${startUrl}", maxDepth: ${maximumCrawlDepth}, limit: ${maxRequestsToCrawl}`
+  );
 
   const collectedData: CrawledData[] = [];
   const dataset = await Dataset.open(`crawl-${Date.now()}`); // Store data in a dataset
+  let enqueuedRequests = 1; // We enqueue the initial request below
 
   try {
     const crawler = new CheerioCrawler({
       maxRequestsPerCrawl: maxRequestsToCrawl,
-      maxRequests: maxRequestsToCrawl, // Ensure the crawler respects the limit
       minConcurrency: 1,
       maxConcurrency: 5,
       maxRequestRetries: 1,
@@ -58,26 +61,26 @@ export const crawlWebsite = async (req: Request, res: Response) => {
 
         // Enqueue links for next depth
         if (currentDepth < maximumCrawlDepth) {
-          // Selectors for links to enqueue - can be made more specific
           const links = $('a[href]')
             .map((_i, el) => $(el).attr('href'))
             .get()
-            .filter(href => href && (href.startsWith('http') || href.startsWith('/')));
+            .filter((href) => href && (href.startsWith('http') || href.startsWith('/')));
 
           for (const link of links) {
+            if (enqueuedRequests >= maxRequestsToCrawl) {
+              log.info('Request limit reached, not enqueuing further links.');
+              break;
+            }
+
             try {
               const absoluteUrl = new URL(link, request.loadedUrl || request.url).toString();
-              if (collectedData.length + crawler.requestQueue.pendingRequestCount() < maxRequestsToCrawl) {
-                 if (request.userData.depth !== undefined) { // Ensure depth is defined
-                    await crawler.addRequests([{
-                        url: absoluteUrl,
-                        userData: { depth: currentDepth + 1 }
-                    }]);
-                 }
-              } else {
-                log.info('Request limit reached, not enqueuing further links.');
-                break;
-              }
+              await crawler.addRequests([
+                {
+                  url: absoluteUrl,
+                  userData: { depth: currentDepth + 1 },
+                },
+              ]);
+              enqueuedRequests += 1;
             } catch (e) {
               log.debug(`Invalid URL found: ${link} on page ${request.url}`);
             }
@@ -86,11 +89,12 @@ export const crawlWebsite = async (req: Request, res: Response) => {
       },
 
       failedRequestHandler: async ({ request, error }) => {
-        log.error(`Failed to crawl ${request.url}: ${error.message}`);
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        log.error(`Failed to crawl ${request.url}: ${message}`);
         const errorData: CrawledData = {
           url: request.url,
           path: new URL(request.url).pathname,
-          error: `Failed to crawl: ${error.message}`,
+          error: `Failed to crawl: ${message}`,
         };
         await dataset.pushData(errorData);
         collectedData.push(errorData);
@@ -108,14 +112,13 @@ export const crawlWebsite = async (req: Request, res: Response) => {
       limit: maxRequestsToCrawl,
       resultsCount: collectedData.length,
       data: collectedData, // Send data collected in memory
-      // dataFromDataset: await dataset.getData(), // Optionally send data from dataset
     });
-
-  } catch (error: any) {
-    console.error(`Error during crawling process for ${startUrl}: ${error.message}`, error);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    console.error(`Error during crawling process for ${startUrl}: ${message}`, error);
     res.status(500).json({
       error: 'Crawling failed.',
-      message: error.message,
+      message,
       startUrl,
     });
   } finally {

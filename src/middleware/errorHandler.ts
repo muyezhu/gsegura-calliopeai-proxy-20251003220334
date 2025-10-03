@@ -1,11 +1,11 @@
-import { Request, Response, NextFunction } from 'express';
+import { ErrorRequestHandler, Request, Response, NextFunction } from 'express';
 
 interface AppError extends Error {
   statusCode?: number;
   isOperational?: boolean; // To distinguish between operational errors and programming errors
 }
 
-export const globalErrorHandler = (
+export const globalErrorHandler: ErrorRequestHandler = (
   err: AppError,
   req: Request,
   res: Response,
@@ -30,22 +30,22 @@ export const globalErrorHandler = (
       status: 'error',
       message: err.message,
     });
+    return;
   }
+
   // For programming or other unknown errors, don't leak error details
-  else {
-    // For non-operational errors in development, send full error
-    if (process.env.NODE_ENV === 'development') {
-      return res.status(err.statusCode).json({
-        status: 'error',
-        message: err.message,
-        stack: err.stack,
-        error: err,
-      });
-    }
-    // In production, send generic message
-    res.status(500).json({
+  if (process.env.NODE_ENV === 'development') {
+    res.status(err.statusCode).json({
       status: 'error',
-      message: 'Something went very wrong!',
+      message: err.message,
+      stack: err.stack,
+      error: err,
     });
+    return;
   }
+
+  res.status(500).json({
+    status: 'error',
+    message: 'Something went very wrong!',
+  });
 };

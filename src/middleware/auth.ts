@@ -1,8 +1,8 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction, RequestHandler } from 'express';
 
-export const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
+export const authenticateToken: RequestHandler = (req: Request, res: Response, next: NextFunction): void => {
   const requiredHeaders = ['key', 'timestamp', 'v', 'extensionversion', 'os', 'uniqueid'];
-  const missingHeaders = [];
+  const missingHeaders: string[] = [];
 
   for (const header of requiredHeaders) {
     if (!req.headers[header]) {
@@ -11,9 +11,10 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
   }
 
   if (missingHeaders.length > 0) {
-    return res.status(401).json({
-      error: `Unauthorized: Missing required headers: ${missingHeaders.join(', ')}`
+    res.status(401).json({
+      error: `Unauthorized: Missing required headers: ${missingHeaders.join(', ')}`,
     });
+    return;
   }
 
   // For now, validation is just a presence check.
@@ -22,7 +23,11 @@ export const authenticateToken = (req: Request, res: Response, next: NextFunctio
   next();
 };
 
-export const authenticateBearerToken = (req: Request, res: Response, next: NextFunction) => {
+export const authenticateBearerToken: RequestHandler = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
   const authHeader = req.headers.authorization;
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -32,10 +37,12 @@ export const authenticateBearerToken = (req: Request, res: Response, next: NextF
       // Actual token validation (e.g., JWT verification, lookup) would go here.
       // req.user = decodedToken; // Example of attaching user info
       next();
-    } else {
-      res.status(401).json({ error: 'Unauthorized: Bearer token is empty.' });
+      return;
     }
-  } else {
-    res.status(401).json({ error: 'Unauthorized: Missing or invalid Bearer token in Authorization header.' });
+
+    res.status(401).json({ error: 'Unauthorized: Bearer token is empty.' });
+    return;
   }
+
+  res.status(401).json({ error: 'Unauthorized: Missing or invalid Bearer token in Authorization header.' });
 };
