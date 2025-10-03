@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 
-interface AppError extends Error {
+export interface AppError extends Error {
   statusCode?: number;
   isOperational?: boolean; // To distinguish between operational errors and programming errors
 }
@@ -10,7 +10,7 @@ export const globalErrorHandler = (
   req: Request,
   res: Response,
   next: NextFunction // eslint-disable-line @typescript-eslint/no-unused-vars
-) => {
+): void => {
   err.statusCode = err.statusCode || 500;
   err.message = err.message || 'Internal Server Error';
 
@@ -35,12 +35,13 @@ export const globalErrorHandler = (
   else {
     // For non-operational errors in development, send full error
     if (process.env.NODE_ENV === 'development') {
-      return res.status(err.statusCode).json({
+      res.status(err.statusCode).json({
         status: 'error',
         message: err.message,
         stack: err.stack,
         error: err,
       });
+      return;
     }
     // In production, send generic message
     res.status(500).json({
